@@ -81,6 +81,16 @@
   #toast button { background:none; border:0; color:inherit; font:inherit; font-weight:700; text-decoration:underline; cursor:pointer; padding:0; }
   .hidden-row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; background:var(--card); }
   .hidden-row .meta { margin-top:2px; }
+  :root { --ours:#6b3fa0; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ours:#c9a6ff; } }
+  :root[data-theme="dark"] { --ours:#c9a6ff; }
+  .section-head.ours { color:var(--ours); }
+  .card.ours { border-left:4px solid var(--ours); }
+  .tier.ours { background:var(--ours); color:var(--bg); }
+  .fit { grid-column:1 / -1; margin:0; font-size:12px; color:var(--muted); }
+  .fit b { color:var(--ink); font-weight:600; }
+  #who { align-items:center; }
+  #who .label, #genres .label { font-size:13px; color:var(--muted); margin-right:2px; }
   footer { margin-top: 24px; color: var(--muted); font-size: 12px; text-align:center; }
   @media (max-width:560px) { .card { grid-template-columns: 1fr; } }
 </style>
@@ -98,6 +108,12 @@
   <div class="bar">
     <input type="search" id="q" placeholder="Search artist, venue, or show" aria-label="Search">
   </div>
+  <div class="bar" id="who" role="group" aria-label="Who's going">
+    <span class="label">Picks for</span>
+    <button class="chip" data-who="us" aria-pressed="true">Both of us</button>
+    <button class="chip" data-who="dory" aria-pressed="false">Dory</button>
+    <button class="chip" data-who="michael" aria-pressed="false">Michael</button>
+  </div>
   <div class="bar" id="genres" role="group" aria-label="Genre">
     <button class="chip" data-genre="All" aria-pressed="true">All</button>
     <button class="chip" data-genre="Rock" aria-pressed="false">Rock / Indie</button>
@@ -105,6 +121,7 @@
     <button class="chip" data-genre="Classical" aria-pressed="false">Classical</button>
     <button class="chip" data-genre="Opera" aria-pressed="false">Opera</button>
     <button class="chip" data-genre="Other" aria-pressed="false">Other</button>
+    <select class="venue" id="style" aria-label="Style"><option value="">Any style</option></select>
   </div>
 
   <div class="bar" id="when" role="group" aria-label="When">
@@ -340,6 +357,26 @@ function showKey(title) {
 let shows = [];
 let research = new Map();
 let sortBy = 'top';
+let who = readStore('tgl-who', 'us');   // whose taste ranks the picks
+let style = '';                         // style tag filter, from research
+
+// ---- Taste ------------------------------------------------------------------
+// Fit ratings (1-5 per person) come from the research step; see lib/taste.js.
+// Keep forScore in step with lib/taste.js.
+const NAMES = { dory: 'Dory', michael: 'Michael' };
+function fitFor(r, mode) {
+  const d = Number(r && r.DoryFit) || 0, m = Number(r && r.MichaelFit) || 0;
+  if (!d || !m) return 0;
+  return mode === 'dory' ? d : mode === 'michael' ? m : Math.min(d, m);
+}
+function forScore(r, mode) {
+  const q = Number(r && r.Score) || 0;
+  const d = Number(r && r.DoryFit) || 0, m = Number(r && r.MichaelFit) || 0;
+  if (!d || !m) return q;
+  const fit = mode === 'dory' ? d : mode === 'michael' ? m : 0.4 * Math.max(d, m) + 0.6 * Math.min(d, m);
+  return Math.round(0.5 * q + 0.5 * ((fit - 1) / 4) * 100);
+}
+function tagsOf(r) { return String((r && r.Tags) || '').split(',').map((t) => t.trim()).filter(Boolean); }
 
 function groupShows(evts) {
   const map = new Map();
@@ -371,15 +408,23 @@ function showRec(dates, today) {
 
 // Can't miss: the research flagged it and it scores well, or it scores very high.
 // Highly reviewed: strong critical reputation. Everything else: also playing.
-function tierOf(r) {
+function tierOf(r, mode) {
   if (!r) return 'rest';
   const score = Number(r.Score) || 0;
+  const fit = mode ? fitFor(r, mode) : 0;
+  if (fit && fit <= 2) return 'rest'; // acclaimed or not, not your kind of night
   if ((r.CantMiss === 'yes' && score >= 65) || score >= 82) return 'must';
+  if (fit >= 4 && forScore(r, mode) >= 60) return 'ours';
   if (Number(r.Reviews) >= 4 || score >= 62) return 'rated';
   return 'rest';
 }
+function oursLabel(mode) {
+  return mode === 'us' ? ['Made for you two', 'Strong nights you would both enjoy.']
+    : [`${NAMES[mode]}’s kind of night`, `Good shows squarely in ${NAMES[mode]}’s taste.`];
+}
 const TIERS = {
   must: ['Can’t miss', 'Rare, landmark, or exceptional nights. Book these.'],
+  ours: ['Made for you two', ''],
   rated: ['Highly reviewed', 'Acts and productions with real critical weight.'],
   rest: ['Also playing', 'Everything else on the calendar.'],
 };
@@ -408,15 +453,17 @@ function render() {
   for (const s of shows) {
     if (isHidden(s.key)) continue;
     if (genre !== 'All' && s.genre !== genre) continue;
+    if (style && !tagsOf(research.get(s.key)).includes(style)) continue;
     const hay = `${s.title} ${s.artist} ${s.dates.map((e) => e.venue).join(' ')}`.toLowerCase();
     if (q && !hay.includes(q)) continue;
     const nights = s.dates.filter((e) => !range || (e.date >= range[0] && e.date <= range[1]));
     const r = research.get(s.key);
-    if (sortBy === 'must' && tierOf(r) !== 'must') continue;
-    if (nights.length) list.push({ ...s, nights, r, tier: tierOf(r) });
+    const tier = tierOf(r, who);
+    if (sortBy === 'must' && tier !== 'must') continue;
+    if (nights.length) list.push({ ...s, nights, r, tier });
   }
-  const scoreOf = (x) => (x.r ? Number(x.r.Score) || 0 : -1);
-  const rank = { must: 0, rated: 1, rest: 2 };
+  const scoreOf = (x) => (x.r ? forScore(x.r, who) : -1);
+  const rank = { must: 0, ours: 1, rated: 2, rest: 3 };
   list.sort((a, b) => (sortBy !== 'date' ? rank[a.tier] - rank[b.tier] || scoreOf(b) - scoreOf(a) : 0) ||
     (a.nights[0].date + a.nights[0].time).localeCompare(b.nights[0].date + b.nights[0].time));
 
@@ -438,7 +485,8 @@ function render() {
     let head = '';
     if (sortBy !== 'date' && s.tier !== lastTier) {
       lastTier = s.tier;
-      head = `<h2 class="section-head ${s.tier}">${TIERS[s.tier][0]}</h2><p class="section-sub">${TIERS[s.tier][1]}</p>`;
+      const [h, sub] = s.tier === 'ours' ? oursLabel(who) : TIERS[s.tier];
+      head = `<h2 class="section-head ${s.tier}">${h}</h2><p class="section-sub">${sub}</p>`;
     }
     const next = s.nights[0];
     const rec = showRec(s.nights, today);
@@ -447,8 +495,9 @@ function render() {
     const venues = [...new Set(s.nights.map((e) => e.venue))];
     const more = s.nights.length - 1;
     const r = s.r;
-    const tierBadge = s.tier === 'must' ? '<span class="tier must">Can’t miss</span>' : s.tier === 'rated' ? '<span class="tier rated">Highly reviewed</span>' : '';
-    const scoreTip = r ? `Score ${r.Score} · Reviews ${r.Reviews}/5 · Rarity ${r.Rarity}/5 · Significance ${r.Significance}/5 · Hype ${r.Hype}/5${r.Confidence === 'low' ? ' · thin info' : ''}` : '';
+    const tierBadge = s.tier === 'must' ? '<span class="tier must">Can’t miss</span>' : s.tier === 'ours' ? `<span class="tier ours">${who === 'us' ? 'For you two' : 'For ' + NAMES[who]}</span>` : s.tier === 'rated' ? '<span class="tier rated">Highly reviewed</span>' : '';
+    const fitLine = r && r.DoryFit && r.MichaelFit ? `<p class="fit">Dory <b>${r.DoryFit}/5</b> · Michael <b>${r.MichaelFit}/5</b>${tagsOf(r).length ? ' · ' + escapeHTML(tagsOf(r).join(', ')) : ''}</p>` : '';
+    const scoreTip = r ? `For ${who === 'us' ? 'you two' : NAMES[who]} ${forScore(r, who)} · Score ${r.Score} · Reviews ${r.Reviews}/5 · Rarity ${r.Rarity}/5 · Significance ${r.Significance}/5 · Hype ${r.Hype}/5${r.Confidence === 'low' ? ' · thin info' : ''}` : '';
     const sigs = r && s.tier !== 'rest' ? SIGNALS.filter(([k]) => Number(r[k]) >= 4).map(([, label]) => `<span class="sig">${label}</span>`).join('') : '';
     const link = next.url ? `<a class="ticket" href="${escapeAttr(next.url)}" target="_blank" rel="noopener">Tickets / info →</a>` : '<span class="meta">No link</span>';
     const allDates = more > 0 ? `<details class="dates"><summary>All ${s.nights.length} dates</summary><ul>${s.nights.map((e) => {
@@ -457,11 +506,12 @@ function render() {
     }).join('')}</ul></details>` : '';
     return `${head}<article class="card ${s.tier}"${scoreTip ? ` title="${escapeAttr(scoreTip)}"` : ''}>
       <div>
-        <div class="title">${escapeHTML(s.title)}<span class="tag">${escapeHTML(s.genre)}</span></div>
+        <div class="title">${escapeHTML(s.title)}<span class="tag">${escapeHTML(tagsOf(r)[0] || s.genre)}</span></div>
         <div class="meta">${escapeHTML(venues.join(' / '))} · ${more > 0 ? 'Next ' : ''}${fmtDate(next.date)}${next.time ? ' · ' + fmtTime(next.time) : ''} · ${soon}${next.price ? ' · ' + escapeHTML(next.price) : ''}${more > 0 ? ` · +${more} more date${more === 1 ? '' : 's'}` : ''}</div>
       </div>
       <div class="side">${tierBadge}${rec ? `<span class="rec ${rec.cls}">${rec.label}</span>` : ''}</div>
       ${r && r.Description ? `<p class="desc">${escapeHTML(r.Description)}</p>` : '<p class="pending">Description coming with the next morning’s update.</p>'}
+      ${fitLine}
       ${r && r.Press && s.tier !== 'rest' ? `<p class="press"><b>Press:</b> ${escapeHTML(r.Press)}</p>` : ''}
       ${r && r.Why && s.tier !== 'rest' ? `<p class="why">${escapeHTML(r.Why)}</p>` : ''}
       ${r && r.FansOf && s.tier !== 'rest' ? `<p class="fans">For fans of ${escapeHTML(r.FansOf)}</p>` : ''}
@@ -482,7 +532,18 @@ async function loadResearch() {
     if (!header || !header.includes('Key')) return;
     const idx = Object.fromEntries(header.map((h, i) => [h.trim(), i]));
     research = new Map(rows.filter((r) => r[idx.Key]).map((r) => [r[idx.Key], Object.fromEntries(Object.entries(idx).map(([h, i]) => [h, r[i] || '']))]));
+    fillStyles();
   } catch { /* no research yet */ }
+}
+
+// Style dropdown: every tag the research has used, most common first.
+function fillStyles() {
+  const counts = {};
+  for (const r of research.values()) for (const t of tagsOf(r)) counts[t] = (counts[t] || 0) + 1;
+  const sel = document.getElementById('style');
+  sel.innerHTML = '<option value="">Any style</option>' + Object.entries(counts).sort((a, b) => b[1] - a[1])
+    .map(([t, n]) => `<option value="${escapeAttr(t)}">${escapeHTML(t[0].toUpperCase() + t.slice(1))} (${n})</option>`).join('');
+  sel.value = style;
 }
 
 function escapeHTML(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
@@ -529,6 +590,16 @@ document.getElementById('sort').addEventListener('click', (ev) => {
   document.querySelectorAll('#sort button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
   render();
 });
+document.getElementById('who').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-who]');
+  if (!btn) return;
+  who = btn.dataset.who;
+  writeStore('tgl-who', who);
+  document.querySelectorAll('#who button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+  render();
+});
+document.querySelectorAll('#who button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.who === who)));
+document.getElementById('style').addEventListener('change', (ev) => { style = ev.target.value; render(); });
 document.getElementById('genres').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-genre]');
   if (!btn) return;
