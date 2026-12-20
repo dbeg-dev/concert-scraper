@@ -14,6 +14,9 @@ briefing.
 | Mercury Lounge | Parses the calendar page | No key. About 20 events. Overlaps with Ticketmaster; dedupe handles it. |
 | SmallsLIVE (jazz) | Reads the homepage, then each event page for the date | No key. About 18 events, a few nights ahead. |
 | Lincoln Center | Parses the upcoming-events block | No key. The public list only shows the next few events. |
+| Roulette | Parses the list view, five pages | No key. About 50 events. Experimental, new jazz, global. |
+| Elsewhere | Reads the event list embedded in the calendar page | No key. About 90 events. Indie, synth, dance and club nights. |
+| National Sawdust | Parses the performances page | No key. About 15 events. New classical, chamber opera, global. |
 | Ticketmaster | Discovery API | Needs a free key. Covers Ticketmaster-sold shows, including Birdland and Mercury Lounge. Not yet verified live. |
 
 Not pulled yet, and why:
@@ -77,6 +80,25 @@ Each show is researched once, then refreshed every 21 days while it stays on
 the calendar. Setup: add an `ANTHROPIC_API_KEY` repo secret. Optional:
 `ENRICH_MODEL` (default `claude-haiku-5-5`) and `ENRICH_MAX` (default 300 per
 run). To backfill without re-scraping: `npm run enrich`.
+
+## Picks for the two of us (taste)
+
+`lib/taste.js` describes what Dory and Michael each like, in plain English.
+The research step rates every show 1-5 for each of you and tags it with up to
+three styles (opera, chamber, garage rock, synth, world and so on). Shows
+researched before this existed get a quick fit-only rating, no web search.
+
+The dashboard's **Picks for** row switches between *Both of us*, *Dory* and
+*Michael*. Each view adds a section under Can't miss: shows rated 4+ by that
+view (for both of you, the lower of your two ratings) with a for-you score of
+60+. The for-you score is half the show's quality score, half fit. A show rated
+2 or lower for the selected person drops to Also playing, however acclaimed.
+The **Any style** menu filters by tag.
+
+The Thursday digest gains a **Made for you two** section.
+
+To change the profile, edit `lib/taste.js` and bump `TASTE_VERSION`; the next
+run re-rates fit on every show.
 
 ## Not for us (thumbs-down)
 

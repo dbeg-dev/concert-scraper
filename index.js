@@ -13,6 +13,9 @@ const { scrapeSmalls } = require('./sources/smalls');
 const { scrapeLincolnCenter } = require('./sources/lincoln-center');
 const { scrapeOhmyrockness } = require('./sources/ohmyrockness');
 const { scrapeVillageVanguard } = require('./sources/village-vanguard');
+const { scrapeRoulette } = require('./sources/roulette');
+const { scrapeElsewhere } = require('./sources/elsewhere');
+const { scrapeNationalSawdust } = require('./sources/national-sawdust');
 const { getText, getTextCurl } = require('./lib/http');
 const { cleanExhibits, makeExhibit } = require('./lib/exhibit-dates');
 const { MUSEUMS } = require('./sources/art/museums');
@@ -27,6 +30,9 @@ const SOURCES = [
   ['Mercury Lounge', () => scrapeMercury()],
   ['SmallsLIVE', () => scrapeSmalls()],
   ['Lincoln Center', () => scrapeLincolnCenter()],
+  ['Roulette', () => scrapeRoulette()],
+  ['Elsewhere', () => scrapeElsewhere()],
+  ['National Sawdust', () => scrapeNationalSawdust()],
   // Not yet parseable without a browser: Blue Note (JS calendar). Carnegie Hall and
   // the Met Opera site sit behind a Queue-it waiting room (the Met's performances
   // still arrive through Ticketmaster). AXS venues return 403.

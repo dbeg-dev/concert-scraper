@@ -215,6 +215,53 @@ test('Mutes: a typed word or title hides matching shows', () => {
   assert.ok(!isMuted('yujawang', ['wicked']));
 });
 
+const { parseRoulette, to24h } = require('../sources/roulette');
+const { parseElsewhere } = require('../sources/elsewhere');
+const { parseNationalSawdust } = require('../sources/national-sawdust');
+const { forScore, cleanTags } = require('../lib/taste');
+const { parseFitReply } = require('../lib/enrich');
+
+test('Roulette: parses list view with date, time and price', () => {
+  const events = parseRoulette(fixture('roulette-calendar.html'));
+  assert.strictEqual(events.length, 10);
+  const n = events.find((e) => /Niblock/.test(e.title));
+  assert.strictEqual(n.date, '2026-12-21');
+  assert.strictEqual(n.time, '18:00');
+  assert.strictEqual(n.price, '$25');
+  assert.strictEqual(to24h('8:00 pm'), '20:00');
+  assert.strictEqual(to24h('12:30 am'), '00:30');
+});
+
+test('Elsewhere: parses __NEXT_DATA__ events in New York time', () => {
+  const { events, hasNextPage } = parseElsewhere(fixture('elsewhere-events.html'));
+  assert.ok(events.length >= 30, `expected 30+, got ${events.length}`);
+  assert.ok(hasNextPage);
+  const sw = events.find((e) => /Sour Widows/.test(e.title));
+  assert.strictEqual(sw.date, '2026-12-19'); // 00:00 UTC on the 20th is 7pm on the 19th
+  assert.strictEqual(sw.time, '19:00');
+  assert.strictEqual(sw.venue, 'Elsewhere (Zone One)');
+  assert.strictEqual(sw.genre, 'Rock');
+  assert.strictEqual(sw.price, '$17');
+});
+
+test('National Sawdust: parses each performance once', () => {
+  const events = parseNationalSawdust(fixture('national-sawdust-performances.html'));
+  assert.strictEqual(events.length, 15);
+  const mh = events.find((e) => /Magos Herrera/.test(e.title));
+  assert.strictEqual(mh.date, '2027-01-11');
+  assert.strictEqual(mh.time, '19:30');
+  assert.ok(mh.url.startsWith('https://www.nationalsawdust.org/event/'));
+});
+
+test('Taste: for-us score leans on whoever likes it less', () => {
+  assert.ok(forScore(70, 4, 4) > forScore(70, 5, 2), 'a shared 4 beats a 5 and a 2');
+  assert.ok(forScore(70, 5, 2, 'dory') > forScore(70, 5, 2, 'michael'));
+  assert.strictEqual(forScore(70, '', ''), 70, 'unrated fit falls back to quality');
+  assert.strictEqual(cleanTags('Opera, CHAMBER, kazoo, jazz, folk'), 'opera, chamber, jazz');
+  const f = parseFitReply('Sure: {"dory_fit": 9, "michael_fit": 4, "tags": "folk"}');
+  assert.deepStrictEqual(f, { doryFit: 5, michaelFit: 4, tags: 'folk' });
+});
+
 let failed = 0;
 for (const [name, ok, msg] of results) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `\n      ${msg}`}`);
